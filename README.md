@@ -9,15 +9,15 @@ The goal is to get comfortable with the board itself and every peripheral it has
 - **Board:** ESP32 DevKit V1 (ESP-WROOM-32, 30 pins)
 - **Framework:** ESP-IDF, developed in VS Code with the Espressif ESP-IDF extension
 - **Language:** C
-- **Parts used so far:** LEDs, 330 Ω / 1 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, and the on-board BOOT button
+- **Parts used so far:** LEDs, 1 kΩ and 10 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, buzzer, potentiometer, LDR, multimeter, and the on-board BOOT button
 
 ## Roadmap
 
 | Level | Topic | Status |
 |---|---|---|
 | 1 | GPIO and tasks | Done |
-| 2 | Timers and PWM | In progress |
-| 3 | Analog input/output (ADC, DAC, touch) | Planned |
+| 2 | Timers and PWM | Done |
+| 3 | Analog input/output (ADC, DAC, touch) | In progress |
 | 4 | Communication (UART, I2C, SPI) | Planned |
 | 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Planned |
 | 6 | Combined projects | Planned |
@@ -52,20 +52,52 @@ Folder: [`Level-2_Timer_PWM`](Level-2_Timer_PWM)
 | [`Hardware_Timer_Led`](Level-2_Timer_PWM/Hardware_Timer_Led) | A hardware timer toggles an LED every 500 ms | GPTimer, alarm callback, auto-reload |
 | [`PWM_Led_Fade`](Level-2_Timer_PWM/PWM_Led_Fade) | An LED smoothly fades in and out | LEDC, 5 kHz PWM, 10-bit duty cycle |
 | [`Servo_Sweep`](Level-2_Timer_PWM/Servo_Sweep) | Drives a servo back and forth with 1000–2000 µs pulses | LEDC, 50 Hz PWM, 14-bit resolution, pulse width control |
-
-Next up: a buzzer melody.
+| [`Buzzer_Melody`](Level-2_Timer_PWM/Buzzer_Melody) | Plays a short melody on a buzzer | LEDC frequency change, note table, struct array |
 
 ### Wiring used in Level 2
 
 | Part | ESP32 pin | Notes |
 |---|---|---|
-| LED | GPIO26 | Through a 330 Ω or 1 kΩ resistor to GND (timer and fade projects) |
+| LED | GPIO26 | Through a 1 kΩ resistor to GND (timer and fade projects) |
 | Servo signal (orange) | GPIO13 | PWM output |
 | Servo power (red) | VIN | 5 V from USB; only for a single unloaded servo |
 | Servo ground (brown) | GND | |
 | 1000 µF capacitor | VIN and GND | Across the servo supply; mind the polarity |
+| Buzzer | GPIO25 | Through a 1 kΩ resistor, other leg to GND |
 
 For a loaded servo, use an external 5 V supply and connect its ground to the ESP32 ground.
+
+## Level 3: Analog input and output
+
+Folder: [`Level-3_Analog`](Level-3_Analog)
+
+| Project | What it does | Concepts |
+|---|---|---|
+| [`ADC_Potentiometer`](Level-3_Analog/ADC_Potentiometer) | Reads a potentiometer and prints raw and millivolt values | ADC oneshot, 12-bit, calibration |
+| [`LDR_Light_Sensor`](Level-3_Analog/LDR_Light_Sensor) | Turns an LED on when it gets dark | Voltage divider, averaging, hysteresis |
+| [`DAC_Waveform`](Level-3_Analog/DAC_Waveform) | Generates triangle and sine waves and reads them back | 8-bit DAC, ADC readback |
+
+### Wiring used in Level 3
+
+| Project | Connections |
+|---|---|
+| Potentiometer | Outer legs to 3V3 and GND, middle leg to GPIO34 |
+| LDR | 3V3 → LDR → GPIO34 → 10 kΩ → GND; LED on GPIO26 through 1 kΩ |
+| DAC readback | Jumper from GPIO25 to GPIO34 |
+
+### Measurements
+
+ADC reading compared with a multimeter:
+
+| Position | Multimeter | ESP32 (calibrated) | Difference |
+|---|---|---|---|
+| Minimum | 0 mV | 142 mV | +142 mV |
+| Middle | 1553 mV | 1556 mV | +3 mV |
+| Maximum | 3100 mV | 3113 mV | +13 mV |
+
+The calibrated reading is close to the multimeter at the middle and top points, but the ADC cannot read down to 0 V.
+
+LDR readings: about 304–342 mV in the dark and about 3029 mV with a light shining on it.
 
 ## How to build and flash a project
 
@@ -84,10 +116,15 @@ ESP32-Learning/
 │   ├── Led_ControllWith_Button/
 │   ├── Led_Control_with_Interrupt/
 │   └── Two_Leds_Two_Tasks/
-└── Level-2_Timer_PWM/
-    ├── Hardware_Timer_Led/
-    ├── PWM_Led_Fade/
-    └── Servo_Sweep/
+├── Level-2_Timer_PWM/
+│   ├── Hardware_Timer_Led/
+│   ├── PWM_Led_Fade/
+│   ├── Servo_Sweep/
+│   └── Buzzer_Melody/
+└── Level-3_Analog/
+    ├── ADC_Potentiometer/
+    ├── LDR_Light_Sensor/
+    └── DAC_Waveform/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
