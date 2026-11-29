@@ -17,8 +17,8 @@ The goal is to get comfortable with the board itself and every peripheral it has
 |---|---|---|
 | 1 | GPIO and tasks | Done |
 | 2 | Timers and PWM | Done |
-| 3 | Analog input/output (ADC, DAC, touch) | In progress |
-| 4 | Communication (UART, I2C, SPI) | Planned |
+| 3 | Analog input/output (ADC, DAC, touch) | Done |
+| 4 | Communication (UART, I2C, SPI) | Next |
 | 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Planned |
 | 6 | Combined projects | Planned |
 | Final | Wi-Fi and Bluetooth projects | Planned |
@@ -76,6 +76,7 @@ Folder: [`Level-3_Analog`](Level-3_Analog)
 | [`ADC_Potentiometer`](Level-3_Analog/ADC_Potentiometer) | Reads a potentiometer and prints raw and millivolt values | ADC oneshot, 12-bit, calibration |
 | [`LDR_Light_Sensor`](Level-3_Analog/LDR_Light_Sensor) | Turns an LED on when it gets dark | Voltage divider, averaging, hysteresis |
 | [`DAC_Waveform`](Level-3_Analog/DAC_Waveform) | Generates triangle and sine waves and reads them back | 8-bit DAC, ADC readback |
+| [`Touch_Button`](Level-3_Analog/Touch_Button) | Touching a wire toggles an LED | Capacitive touch sensor, startup reference, threshold, edge detection |
 
 ### Wiring used in Level 3
 
@@ -84,6 +85,7 @@ Folder: [`Level-3_Analog`](Level-3_Analog)
 | Potentiometer | Outer legs to 3V3 and GND, middle leg to GPIO34 |
 | LDR | 3V3 → LDR → GPIO34 → 10 kΩ → GND; LED on GPIO26 through 1 kΩ |
 | DAC readback | Jumper from GPIO25 to GPIO34 |
+| Touch button | Jumper on GPIO4 with the other end left free; LED on GPIO26 through 1 kΩ |
 
 ### Measurements
 
@@ -124,7 +126,8 @@ ESP32-Learning/
 └── Level-3_Analog/
     ├── ADC_Potentiometer/
     ├── LDR_Light_Sensor/
-    └── DAC_Waveform/
+    ├── DAC_Waveform/
+    └── Touch_Button/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
