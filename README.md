@@ -9,7 +9,7 @@ The goal is to get comfortable with the board itself and every peripheral it has
 - **Board:** ESP32 DevKit V1 (ESP-WROOM-32, 30 pins)
 - **Framework:** ESP-IDF, developed in VS Code with the Espressif ESP-IDF extension
 - **Language:** C
-- **Parts used so far:** LEDs, 1 kΩ and 10 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, buzzer, potentiometer, LDR, multimeter, and the on-board BOOT button
+- **Parts used so far:** LEDs, 1 kΩ, 4.7 kΩ and 10 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, buzzer, potentiometer, LDR, BMP280/BME280, MPU6050 (GY-521), DS18B20, multimeter, and the on-board BOOT button
 
 ## Roadmap
 
@@ -18,8 +18,8 @@ The goal is to get comfortable with the board itself and every peripheral it has
 | 1 | GPIO and tasks | Done |
 | 2 | Timers and PWM | Done |
 | 3 | Analog input/output (ADC, DAC, touch) | Done |
-| 4 | Communication (UART, I2C, SPI) | Next |
-| 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Planned |
+| 4 | Communication (UART, I2C, 1-Wire) | Done |
+| 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Next |
 | 6 | Combined projects | Planned |
 | Final | Wi-Fi and Bluetooth projects | Planned |
 
@@ -101,6 +101,39 @@ The calibrated reading is close to the multimeter at the middle and top points, 
 
 LDR readings: about 304–342 mV in the dark and about 3029 mV with a light shining on it.
 
+## Level 4: Communication
+
+Folder: [`Level-4_Communication`](Level-4_Communication)
+
+| Project | What it does | Concepts |
+|---|---|---|
+| [`UART_Commands`](Level-4_Communication/UART_Commands) | Controls an LED with text commands from the computer and runs a loopback test on UART2 | UART driver, 115200 baud, line buffering, command parsing, loopback |
+| [`I2C_BME280`](Level-4_Communication/I2C_BME280) | Finds a BMP280/BME280 and prints temperature and pressure | I2C master driver, address probing, chip ID, factory calibration, compensation formulas |
+| [`I2C_MPU6050`](Level-4_Communication/I2C_MPU6050) | Prints acceleration and angular rate on all three axes | I2C at 400 kHz, wake-up register, burst read, unit scaling |
+| [`DS18B20_Temperature`](Level-4_Communication/DS18B20_Temperature) | Reads temperature from a DS18B20 once the conversion finishes | Bit-banged 1-Wire, open-drain GPIO, microsecond timing, critical sections, CRC-8 |
+
+All drivers for the sensors are written directly on top of ESP-IDF, without external sensor libraries. An SPI project has not been added yet.
+
+### Wiring used in Level 4
+
+| Project | Connections |
+|---|---|
+| UART commands | LED on GPIO26 through 1 kΩ; jumper from GPIO17 (TX2) to GPIO16 (RX2) for the loopback test |
+| BMP280/BME280 | VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22 |
+| MPU6050 | VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22 |
+| DS18B20 | VDD to 3V3, GND to GND, DQ to GPIO4; 4.7 kΩ pull-up between DQ and 3V3 |
+
+### UART commands
+
+Type a command in the serial monitor and press Enter:
+
+| Command | Action |
+|---|---|
+| `ac` | Turns the LED on |
+| `kapat` | Turns the LED off |
+| `durum` | Prints the LED state |
+| `test` | Runs the UART2 loopback test |
+
 ## How to build and flash a project
 
 1. Install VS Code and the **Espressif IDF** extension, then let it set up ESP-IDF.
@@ -123,11 +156,16 @@ ESP32-Learning/
 │   ├── PWM_Led_Fade/
 │   ├── Servo_Sweep/
 │   └── Buzzer_Melody/
-└── Level-3_Analog/
-    ├── ADC_Potentiometer/
-    ├── LDR_Light_Sensor/
-    ├── DAC_Waveform/
-    └── Touch_Button/
+├── Level-3_Analog/
+│   ├── ADC_Potentiometer/
+│   ├── LDR_Light_Sensor/
+│   ├── DAC_Waveform/
+│   └── Touch_Button/
+└── Level-4_Communication/
+    ├── UART_Commands/
+    ├── I2C_BME280/
+    ├── I2C_MPU6050/
+    └── DS18B20_Temperature/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
