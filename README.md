@@ -9,7 +9,7 @@ The goal is to get comfortable with the board itself and every peripheral it has
 - **Board:** ESP32 DevKit V1 (ESP-WROOM-32, 30 pins)
 - **Framework:** ESP-IDF, developed in VS Code with the Espressif ESP-IDF extension
 - **Language:** C
-- **Parts used so far:** LEDs, 1 kΩ, 4.7 kΩ and 10 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, buzzer, potentiometer, LDR, BMP280/BME280, MPU6050 (GY-521), DS18B20, multimeter, and the on-board BOOT button
+- **Parts used so far:** LEDs, 1 kΩ, 4.7 kΩ and 10 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, buzzer, potentiometer, LDR, BMP280/BME280, MPU6050 (GY-521), DS18B20, HC-SR501 PIR sensor, multimeter, and the on-board BOOT button
 
 ## Roadmap
 
@@ -19,8 +19,8 @@ The goal is to get comfortable with the board itself and every peripheral it has
 | 2 | Timers and PWM | Done |
 | 3 | Analog input/output (ADC, DAC, touch) | Done |
 | 4 | Communication (UART, I2C, 1-Wire) | Done |
-| 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Next |
-| 6 | Combined projects | Planned |
+| 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Done |
+| 6 | Combined projects | Next |
 | Final | Wi-Fi and Bluetooth projects | Planned |
 
 ## Level 1: GPIO and tasks
@@ -134,6 +134,26 @@ Type a command in the serial monitor and press Enter:
 | `durum` | Prints the LED state |
 | `test` | Runs the UART2 loopback test |
 
+## Level 5: ESP32-specific features
+
+Folder: [`Level-5_ESP32_Features`](Level-5_ESP32_Features)
+
+| Project | What it does | Concepts |
+|---|---|---|
+| [`Dual_Core_Queue`](Level-5_ESP32_Features/Dual_Core_Queue) | One core reads a potentiometer, the other prints the value and drives an LED | Task pinning, dual core, FreeRTOS queue, producer and consumer |
+| [`NVS_Storage`](Level-5_ESP32_Features/NVS_Storage) | Keeps the boot count and LED state across resets and power cycles | NVS, key-value storage, commit, flash wear |
+| [`Deep_Sleep_PIR`](Level-5_ESP32_Features/Deep_Sleep_PIR) | Sleeps until motion is detected or 30 seconds pass, then reports the wake-up reason | Deep sleep, EXT0 and timer wake-up, RTC memory |
+| [`Pulse_Counter`](Level-5_ESP32_Features/Pulse_Counter) | Generates a 1 kHz test signal and counts its pulses over one second | PCNT, glitch filter, edge actions, LEDC |
+
+### Wiring used in Level 5
+
+| Project | Connections |
+|---|---|
+| Dual core queue | Potentiometer outer legs to 3V3 and GND, middle leg to GPIO34; LED on GPIO26 through 1 kΩ |
+| NVS storage | LED on GPIO26 through 1 kΩ; on-board BOOT button (GPIO0) |
+| Deep sleep | PIR VCC to VIN, GND to GND, OUT to GPIO33; LED on GPIO26 through 1 kΩ |
+| Pulse counter | Jumper from GPIO25 to GPIO18 |
+
 ## How to build and flash a project
 
 1. Install VS Code and the **Espressif IDF** extension, then let it set up ESP-IDF.
@@ -161,11 +181,16 @@ ESP32-Learning/
 │   ├── LDR_Light_Sensor/
 │   ├── DAC_Waveform/
 │   └── Touch_Button/
-└── Level-4_Communication/
-    ├── UART_Commands/
-    ├── I2C_BME280/
-    ├── I2C_MPU6050/
-    └── DS18B20_Temperature/
+├── Level-4_Communication/
+│   ├── UART_Commands/
+│   ├── I2C_BME280/
+│   ├── I2C_MPU6050/
+│   └── DS18B20_Temperature/
+└── Level-5_ESP32_Features/
+    ├── Dual_Core_Queue/
+    ├── NVS_Storage/
+    ├── Deep_Sleep_PIR/
+    └── Pulse_Counter/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
