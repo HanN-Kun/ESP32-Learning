@@ -20,8 +20,8 @@ The goal is to get comfortable with the board itself and every peripheral it has
 | 3 | Analog input/output (ADC, DAC, touch) | Done |
 | 4 | Communication (UART, I2C, 1-Wire) | Done |
 | 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Done |
-| 6 | Combined projects | Next |
-| Final | Wi-Fi and Bluetooth projects | Planned |
+| 6 | Combined projects | Done |
+| Final | Wi-Fi and Bluetooth projects | Next |
 
 ## Level 1: GPIO and tasks
 
@@ -154,6 +154,41 @@ Folder: [`Level-5_ESP32_Features`](Level-5_ESP32_Features)
 | Deep sleep | PIR VCC to VIN, GND to GND, OUT to GPIO33; LED on GPIO26 through 1 kΩ |
 | Pulse counter | Jumper from GPIO25 to GPIO18 |
 
+## Level 6: Combined projects
+
+Folder: [`Level-6_Combined`](Level-6_Combined)
+
+These projects combine several peripherals from the earlier levels in a single program.
+
+| Project | What it does | Concepts |
+|---|---|---|
+| [`Motion_Logger`](Level-6_Combined/Motion_Logger) | Sleeps until the PIR sees motion, then reads temperature and pressure, stores the measurement in flash and goes back to sleep | Deep sleep, EXT0 wake-up, BME280 forced mode, NVS blob, ring buffer of the last 5 records |
+| [`Multi_Sensor_Station`](Level-6_Combined/Multi_Sensor_Station) | Reads a BME280, an MPU6050 and a DS18B20 in separate tasks and prints one combined line every 2 seconds | Task per sensor, shared I2C bus, queue, error handling, roll and pitch from the accelerometer, core pinning |
+| [`Touch_Menu_Settings`](Level-6_Combined/Touch_Menu_Settings) | A settings menu in the serial monitor, navigated with three touch pads; sets LED brightness and blink mode | Multiple touch channels, PWM, NVS, delayed saving to limit flash writes |
+| [`Data_Logger_CLI`](Level-6_Combined/Data_Logger_CLI) | A small terminal: type commands to read the sensor, save, list and delete measurements stored in flash | UART command parsing, BME280, NVS ring buffer of 20 records, confirmation for destructive commands |
+
+### Wiring used in Level 6
+
+| Project | Connections |
+|---|---|
+| Motion logger | BME280 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22; PIR VCC to VIN, GND to GND, OUT to GPIO33; LED on GPIO26 through 1 kΩ |
+| Multi-sensor station | BME280 and MPU6050 in parallel on GPIO21 (SDA) and GPIO22 (SCL), both on 3V3; DS18B20 DQ to GPIO4 with a 4.7 kΩ pull-up to 3V3 |
+| Touch menu | Three jumpers with free ends on GPIO4 (select), GPIO32 (plus) and GPIO33 (minus); LED on GPIO26 through 1 kΩ |
+| Data logger | BME280 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22 |
+
+### Data logger commands
+
+Type a command in the serial monitor and press Enter:
+
+| Command | Action |
+|---|---|
+| `yardim` | Lists the commands |
+| `oku` | Reads the sensor and prints the values without saving |
+| `kaydet` | Reads the sensor and saves the measurement to flash |
+| `listele` | Lists the saved measurements, oldest first |
+| `sil` | Asks for confirmation |
+| `sil evet` | Deletes all saved measurements |
+
 ## How to build and flash a project
 
 1. Install VS Code and the **Espressif IDF** extension, then let it set up ESP-IDF.
@@ -186,11 +221,16 @@ ESP32-Learning/
 │   ├── I2C_BME280/
 │   ├── I2C_MPU6050/
 │   └── DS18B20_Temperature/
-└── Level-5_ESP32_Features/
-    ├── Dual_Core_Queue/
-    ├── NVS_Storage/
-    ├── Deep_Sleep_PIR/
-    └── Pulse_Counter/
+├── Level-5_ESP32_Features/
+│   ├── Dual_Core_Queue/
+│   ├── NVS_Storage/
+│   ├── Deep_Sleep_PIR/
+│   └── Pulse_Counter/
+└── Level-6_Combined/
+    ├── Motion_Logger/
+    ├── Multi_Sensor_Station/
+    ├── Touch_Menu_Settings/
+    └── Data_Logger_CLI/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
