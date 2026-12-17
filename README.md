@@ -2,7 +2,7 @@
 
 A hands-on learning log for the **ESP32**, built one small project at a time.
 
-The goal is to get comfortable with the board itself and every peripheral it has, starting from simple GPIO and working up to more advanced features. Wi-Fi and Bluetooth are intentionally left for the end, so the fundamentals come first and the wireless projects can be done properly later.
+The goal is to get comfortable with the board itself and every peripheral it has, starting from simple GPIO and working up to more advanced features. Wi-Fi and Bluetooth were intentionally left for the end, so the fundamentals came first. Levels 1–6 are complete and the final wireless stage is in progress.
 
 ## Hardware
 
@@ -21,7 +21,7 @@ The goal is to get comfortable with the board itself and every peripheral it has
 | 4 | Communication (UART, I2C, 1-Wire) | Done |
 | 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Done |
 | 6 | Combined projects | Done |
-| Final | Wi-Fi and Bluetooth projects | Next |
+| Final | Wi-Fi, Bluetooth and the TiltPilot project | In progress |
 
 ## Level 1: GPIO and tasks
 
@@ -189,12 +189,62 @@ Type a command in the serial monitor and press Enter:
 | `sil` | Asks for confirmation |
 | `sil evet` | Deletes all saved measurements |
 
+## Final: Wi-Fi, Bluetooth and TiltPilot
+
+Folder: [`Final_Wireless`](Final_Wireless)
+
+The final stage has three parts: Wi-Fi (A), Bluetooth Low Energy (B), and TiltPilot (C), a motion controller with its own game.
+
+| Step | Project | What it does | Concepts | Status |
+|---|---|---|---|---|
+| A1 | [`WiFi_Station`](Final_Wireless/WiFi_Station) | Connects to a Wi-Fi network, prints the IP address and signal strength, and reconnects if the link drops | Station mode, `esp_netif`, event loop, event groups, RSSI | Done |
+| A2 | [`SNTP_Time`](Final_Wireless/SNTP_Time) | Gets the time from the internet and prints the local time every second | SNTP, time zones, `strftime` | Done |
+| A3 | [`Web_Server`](Final_Wireless/Web_Server) | Serves a web page that shows live temperature and pressure and switches an LED | `esp_http_server`, URI handlers, JSON, `fetch`, sensor task | Done |
+| A4 | [`MQTT_Sensor`](Final_Wireless/MQTT_Sensor) | Publishes temperature and pressure to a Mosquitto broker and switches an LED on MQTT commands | `espressif/mqtt`, publish/subscribe, topics, component manager | Done |
+| B1 | [`BLE_Server`](Final_Wireless/BLE_Server) | Exposes the temperature over BLE so a phone can read it or subscribe to updates | NimBLE, advertising, GATT, Environmental Sensing service, notifications | Done |
+| B2 | [`BLE_Keyboard`](Final_Wireless/BLE_Keyboard) | Acts as a Bluetooth keyboard that sends the space key when the BOOT button is pressed | BLE HID, `esp_hid`, report map, pairing and bonding | Done |
+| C1 | Tilt measurement | Measures roll and pitch with an MPU6050 | Sensor fusion, complementary filter | Next |
+| C2 | TiltPilot controller | Maps tilt to gamepad axes, with the BOOT button as fire | BLE HID, motion input | Planned |
+| C3 | TiltPilot game | A custom game controlled by tilt data from the ESP32 | Host communication, game logic | Planned |
+
+### Wiring used in the Final stage
+
+| Project | Connections |
+|---|---|
+| Wi-Fi station, SNTP time | No external wiring |
+| Web server, MQTT sensor | BME280 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22; LED on GPIO26 through 1 kΩ |
+| BLE server | BME280 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22 |
+| BLE keyboard | No external wiring; on-board BOOT button (GPIO0) |
+
+### Web server endpoints
+
+Open the IP address printed in the serial monitor from a device on the same network:
+
+| Endpoint | Action |
+|---|---|
+| `/` | Web page with live readings and the LED button |
+| `/veri` | Temperature, pressure and LED state as JSON |
+| `/led?durum=1` | Turns the LED on |
+| `/led?durum=0` | Turns the LED off |
+
+The web server uses plain HTTP without authentication and is intended for a trusted local network only.
+
+### MQTT topics
+
+| Topic | Direction | Payload |
+|---|---|---|
+| `esp32/sensor` | ESP32 → broker | Temperature and pressure as JSON, every 5 seconds |
+| `esp32/led` | Broker → ESP32 | `ac` turns the LED on, `kapat` turns it off |
+
+The broker was tested on a local network with anonymous access. Do not expose such a broker to the internet.
+
 ## How to build and flash a project
 
 1. Install VS Code and the **Espressif IDF** extension, then let it set up ESP-IDF.
 2. Open **one project folder** (for example `Level-1_GPIO/Two_Leds_Two_Tasks`) in VS Code, not the parent folder. The extension looks for `CMakeLists.txt` in the folder you open.
 3. Set the target to `esp32` and select the board's serial port.
-4. Use the build, flash and monitor buttons in the bottom bar. The flame button does all three at once.
+4. For the Wi-Fi and MQTT projects, copy the example credentials file in `main/` to `main/wifi_bilgi.h` and enter your own values (2.4 GHz network name and password, plus the broker address for MQTT). `wifi_bilgi.h` is git-ignored, so credentials are never committed.
+5. Use the build, flash and monitor buttons in the bottom bar. The flame button does all three at once.
 
 ## Repository layout
 
@@ -226,11 +276,18 @@ ESP32-Learning/
 │   ├── NVS_Storage/
 │   ├── Deep_Sleep_PIR/
 │   └── Pulse_Counter/
-└── Level-6_Combined/
-    ├── Motion_Logger/
-    ├── Multi_Sensor_Station/
-    ├── Touch_Menu_Settings/
-    └── Data_Logger_CLI/
+├── Level-6_Combined/
+│   ├── Motion_Logger/
+│   ├── Multi_Sensor_Station/
+│   ├── Touch_Menu_Settings/
+│   └── Data_Logger_CLI/
+└── Final_Wireless/
+    ├── WiFi_Station/
+    ├── SNTP_Time/
+    ├── Web_Server/
+    ├── MQTT_Sensor/
+    ├── BLE_Server/
+    └── BLE_Keyboard/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
