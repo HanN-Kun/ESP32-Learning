@@ -20,6 +20,12 @@
     position: fixed; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
     border: 2px solid rgba(255, 255, 255, .55); border-radius: 50%; pointer-events: none;
   }
+  #baglan {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+    font: inherit; font-size: 16px; padding: 12px 26px; border: 0; border-radius: 10px;
+    background: #2563eb; color: #fff; cursor: pointer;
+  }
+  #baglan:hover { background: #1d4fd8; }
   #uyari {
     position: fixed; left: 50%; top: 18%; transform: translateX(-50%);
     color: #ff6b4a; font-size: 22px; font-weight: bold; text-shadow: 0 0 6px #000;
@@ -29,8 +35,9 @@
 </head>
 <body>
 <pre id="hud"></pre>
-<div id="ipucu">A / D veya ← → : yatis<br>W / S veya ↑ ↓ : burun yukari / asagi<br>Bosluk : ates</div>
+<div id="ipucu">A / D veya ← → : yatis<br>W / S veya ↑ ↓ : burun yukari / asagi<br>Bosluk : ates<br>Z : kontrolcuyu merkezle (ESP32)</div>
 <div id="nisan"></div>
+<button id="baglan">ESP32'ye baglan</button>
 <div id="uyari">ALCAK IRTIFA</div>
 
 <script type="importmap">
@@ -44,7 +51,7 @@ const DERECE = Math.PI / 180;
 
 
 /* ================= GİRDİ =================
-   Oyun uçağı sadece bu nesneye bakar. Klavye de, ileride ESP32 de buraya yazar.
+   Oyun uçağı sadece bu nesneye bakar. Klavye de, ESP32 de buraya yazar.
    roll  : -1 (sola yat) ... +1 (sağa yat)
    pitch : -1 (burun aşağı) ... +1 (burun yukarı)
    ates  : true / false
@@ -52,11 +59,19 @@ const DERECE = Math.PI / 180;
 const girdi = { roll: 0, pitch: 0, ates: false, kaynak: 'KLAVYE' };
 const tus = {};
 
+// Kart yanlış yöne gidiyorsa ilgili sayıyı -1 yap
+const ROLL_ISARET = 1;
+const PITCH_ISARET = 1;
+
 addEventListener('keydown', (e) => {
     tus[e.code] = true;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+    if (e.code === 'KeyZ' && !e.repeat) merkezle();
 });
-addEventListener('keyup', (e) => { tus[e.code] = false; });
+addEventListener('keyup', (e) => {
+    tus[e.code] = false;
+    if (e.code === 'Space') e.preventDefault();
+});
 
 // Bir değeri hedefe doğru sabit hızla yaklaştırır
 function yaklas(simdiki, hedef, hiz, dt) {
@@ -72,6 +87,133 @@ function klavyeGirdisi(dt) {
     girdi.roll = yaklas(girdi.roll, r, 3, dt);
     girdi.pitch = yaklas(girdi.pitch, p, 3, dt);
     girdi.ates = !!tus.Space;
+}
+
+
+/* ================= ESP32 (Web Serial) =================
+   Kart saniyede 50 satır yollar:  T,roll,pitch,ates   (örnek: T,0.444,-0.120,1)
+   Başında M, olan satırlar kartın bilgi mesajlarıdır.
+*/
+const baglanDugme = document.getElementById('baglan');
+const esp = { bagli: false, roll: 0, pitch: 0, ates: false, sonVeri: 0, mesaj: '' };
+let port = null;
+let yazici = null;
+
+baglanDugme.addEventListener('click', () => {
+    baglanDugme.blur();         // Boşluk tuşu düğmeye basmasın
+    espBaglan();
+});
+
+async function espBaglan() {
+    if (!('serial' in navigator)) {
+        esp.mesaj = 'Bu tarayici Web Serial desteklemiyor (Chrome ya da Edge kullan)';
+        return;
+    }
+
+    try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 115200 });
+    } catch (hata) {
+        esp.mesaj = 'Baglanilamadi: ' + hata.message;
+        port = null;
+        return;
+    }
+
+    esp.bagli = true;
+    esp.sonVeri = 0;
+    esp.mesaj = 'Baglandi. Kart kalibre oluyor, karti hareketsiz tut...';
+    baglanDugme.style.display = 'none';
+
+    yazici = port.writable.getWriter();
+    okumaDongusu();
+}
+
+async function okumaDongusu() {
+    const okuyucu = port.readable.getReader();
+    const cozucu = new TextDecoder();
+    let tampon = '';
+
+    try {
+        while (true) {
+            const { value, done } = await okuyucu.read();
+            if (done) break;
+
+            tampon += cozucu.decode(value, { stream: true });
+
+            let sonu;
+            while ((sonu = tampon.indexOf('\n')) >= 0) {
+                satirIsle(tampon.slice(0, sonu).trim());
+                tampon = tampon.slice(sonu + 1);
+            }
+            if (tampon.length > 2000) tampon = '';      // bozuk veri birikmesin
+        }
+    } catch (hata) {
+        esp.mesaj = 'Okuma hatasi: ' + hata.message;
+    } finally {
+        okuyucu.releaseLock();
+    }
+
+    espKoptu();
+}
+
+function satirIsle(satir) {
+    if (satir.startsWith('T,')) {
+        const parca = satir.split(',');
+        if (parca.length !== 4) return;
+
+        const r = parseFloat(parca[1]);
+        const p = parseFloat(parca[2]);
+        if (!Number.isFinite(r) || !Number.isFinite(p)) return;
+
+        esp.roll = Math.max(-1, Math.min(1, r));
+        esp.pitch = Math.max(-1, Math.min(1, p));
+        esp.ates = parca[3] === '1';
+        esp.sonVeri = performance.now();
+    } else if (satir.startsWith('M,')) {
+        esp.mesaj = satir.slice(2);
+    }
+}
+
+async function espKoptu() {
+    esp.bagli = false;
+
+    try { if (yazici) yazici.releaseLock(); } catch (e) { /* önemli değil */ }
+    try { if (port) await port.close(); } catch (e) { /* önemli değil */ }
+
+    port = null;
+    yazici = null;
+    girdi.kaynak = 'KLAVYE';
+    esp.mesaj = 'ESP32 baglantisi kesildi, klavyeye donuldu';
+    baglanDugme.style.display = 'block';
+}
+
+// Karta 'z' yollar: şu anki duruşu "düz uçuş" yapar
+function merkezle() {
+    if (esp.bagli && yazici) {
+        yazici.write(new TextEncoder().encode('z')).catch(() => {});
+    }
+}
+
+function girdiyiGuncelle(dt) {
+    if (!esp.bagli) {
+        klavyeGirdisi(dt);
+        return;
+    }
+
+    const taze = performance.now() - esp.sonVeri < 500;
+
+    if (taze) {
+        girdi.roll = esp.roll * ROLL_ISARET;
+        girdi.pitch = esp.pitch * PITCH_ISARET;
+        girdi.ates = esp.ates || !!tus.Space;
+        girdi.kaynak = 'ESP32';
+    } else {
+        // Veri kesilirse uçak düzelsin, kontrolsüz kalmasın
+        girdi.roll = yaklas(girdi.roll, 0, 3, dt);
+        girdi.pitch = yaklas(girdi.pitch, 0, 3, dt);
+        girdi.ates = false;
+        girdi.kaynak = 'ESP32 (veri bekleniyor)';
+    }
 }
 
 
@@ -376,6 +518,7 @@ function hudGuncelle() {
         sat('BURUN', (ucak.pitch / DERECE).toFixed(0) + '°'),
         sat('ATES', girdi.ates ? 'ACIK' : '-'),
         sat('GIRDI', girdi.kaynak),
+        sat('KART', esp.mesaj || '-'),
     ].join('\n');
 
     uyari.style.display = ucak.alcak ? 'block' : 'none';
@@ -389,7 +532,7 @@ function dongu(simdi) {
     const dt = Math.min((simdi - onceki) / 1000, 0.05);
     onceki = simdi;
 
-    klavyeGirdisi(dt);
+    girdiyiGuncelle(dt);
     ucagiGuncelle(dt);
     kameraGuncelle(dt);
     dunyayiGuncelle();
