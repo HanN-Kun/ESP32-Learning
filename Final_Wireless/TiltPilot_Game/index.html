@@ -16,9 +16,13 @@
     position: fixed; right: 16px; top: 16px; color: #e8f4ff; font-size: 13px;
     text-align: right; line-height: 1.6; text-shadow: 0 0 4px #000; pointer-events: none; opacity: .85;
   }
-  #nisan {
-    position: fixed; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+#nisan {
+    position: fixed; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%);
     border: 2px solid rgba(255, 255, 255, .55); border-radius: 50%; pointer-events: none;
+  }
+  #nisan::after {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
+    margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255, 255, 255, .85);
   }
   #baglan {
     position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
@@ -503,6 +507,151 @@ function dunyayiGuncelle() {
     }
 }
 
+/* ================= SİLAH ================= */
+const MERMI_HIZ = 800;          // metre/saniye
+const MERMI_OMUR = 2.2;         // saniye
+const ATES_HIZI = 14;           // saniyede mermi
+const NISAN_MESAFE = 600;       // iki namlunun mermileri bu mesafede nişangahta birleşir
+
+// Mermi izi: sarı çubuk, önceden 70 tane üretilir ve tekrar tekrar kullanılır
+const mermiGeo = new THREE.CylinderGeometry(0.6, 0.6, 28, 6);
+mermiGeo.rotateX(Math.PI / 2);
+const mermiMalzeme = new THREE.MeshBasicMaterial({ color: 0xffd24a, fog: false });
+const mermiler = [];
+
+for (let i = 0; i < 70; i++) {
+    const m = new THREE.Mesh(mermiGeo, mermiMalzeme);
+    m.visible = false;
+    m.userData = { omur: 0, hiz: new THREE.Vector3() };
+    sahne.add(m);
+    mermiler.push(m);
+}
+
+// Denize çarpınca su sıçraması
+const sicramaGeo = new THREE.SphereGeometry(1, 8, 6);
+const sicramalar = [];
+
+for (let i = 0; i < 40; i++) {
+    const m = new THREE.Mesh(
+        sicramaGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
+    );
+    m.visible = false;
+    m.userData = { yas: 0 };
+    sahne.add(m);
+    sicramalar.push(m);
+}
+
+function sicramaYap(x, z) {
+    const m = sicramalar.find((s) => !s.visible);
+    if (!m) return;
+
+    m.position.set(x, 0, z);
+    m.userData.yas = 0;
+    m.visible = true;
+}
+
+// Namlular burnun iki yanında; ateş edince kısa bir alev görünür
+const namluYerleri = [new THREE.Vector3(-0.9, -0.1, -3.5), new THREE.Vector3(0.9, -0.1, -3.5)];
+const namluAlevleri = namluYerleri.map((yer) => {
+    const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0xfff2a0 })
+    );
+    m.position.copy(yer);
+    m.visible = false;
+    jet.add(m);
+    return m;
+});
+
+let atesSayaci = 0;
+let sonNamlu = 0;
+const _konum = new THREE.Vector3();
+const _yon = new THREE.Vector3();
+const _hedef = new THREE.Vector3();
+const _bakis = new THREE.Vector3();
+
+function silahGuncelle(dt) {
+    jet.updateMatrixWorld(true);
+
+    // Mermilerin gideceği nokta: burnun tam önünde, nişangahın gösterdiği yer
+    _hedef.copy(ileri).multiplyScalar(NISAN_MESAFE).add(ucak.poz);
+
+    atesSayaci -= dt;
+
+    if (girdi.ates) {
+        while (atesSayaci <= 0) {
+            atesSayaci += 1 / ATES_HIZI;
+
+            const mermi = mermiler.find((m) => !m.visible);
+            if (!mermi) break;
+
+            sonNamlu = 1 - sonNamlu;
+            _konum.copy(namluYerleri[sonNamlu]);
+            jet.localToWorld(_konum);
+
+            _yon.subVectors(_hedef, _konum).normalize();
+
+            mermi.position.copy(_konum);
+            mermi.userData.hiz.copy(_yon).multiplyScalar(MERMI_HIZ);
+            mermi.userData.omur = MERMI_OMUR;
+            mermi.lookAt(_bakis.copy(_konum).add(_yon));
+            mermi.visible = true;
+        }
+    } else {
+        atesSayaci = Math.max(atesSayaci, 0);
+    }
+
+    for (const alev of namluAlevleri) {
+        alev.visible = girdi.ates && Math.random() < 0.7;
+        alev.scale.setScalar(0.7 + Math.random() * 0.6);
+    }
+
+    for (const m of mermiler) {
+        if (!m.visible) continue;
+
+        m.position.addScaledVector(m.userData.hiz, dt);
+        m.userData.omur -= dt;
+
+        if (m.position.y <= 0) {
+            sicramaYap(m.position.x, m.position.z);
+            m.visible = false;
+        } else if (m.userData.omur <= 0) {
+            m.visible = false;
+        }
+    }
+
+    for (const s of sicramalar) {
+        if (!s.visible) continue;
+
+        s.userData.yas += dt;
+        const t = s.userData.yas / 0.6;
+
+        if (t >= 1) {
+            s.visible = false;
+            continue;
+        }
+        const boy = 3 + 20 * t;
+        s.scale.set(boy, boy * 0.4, boy);
+        s.material.opacity = 0.85 * (1 - t);
+    }
+}
+
+
+/* ================= NİŞANGAH ================= */
+const nisanEl = document.getElementById('nisan');
+const _nokta = new THREE.Vector3();
+
+// Nişangah ekranın ortasında değil, mermilerin gideceği noktanın ekrandaki yerinde
+function nisanGuncelle() {
+    kamera.updateMatrixWorld(true);
+    _nokta.copy(ileri).multiplyScalar(NISAN_MESAFE).add(ucak.poz).project(kamera);
+
+    nisanEl.style.left = ((_nokta.x * 0.5 + 0.5) * innerWidth) + 'px';
+    nisanEl.style.top = ((-_nokta.y * 0.5 + 0.5) * innerHeight) + 'px';
+    nisanEl.style.borderColor = girdi.ates ? 'rgba(255, 90, 60, .95)' : 'rgba(255, 255, 255, .55)';
+}
+
 
 /* ================= EKRAN BİLGİSİ ================= */
 const hud = document.getElementById('hud');
@@ -535,7 +684,9 @@ function dongu(simdi) {
     girdiyiGuncelle(dt);
     ucagiGuncelle(dt);
     kameraGuncelle(dt);
+    silahGuncelle(dt);
     dunyayiGuncelle();
+    nisanGuncelle();
     hudGuncelle();
 
     renderer.render(sahne, kamera);
