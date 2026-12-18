@@ -17,6 +17,12 @@
 #define ALFA                0.98f       // jiroskop payı
 #define KALIBRASYON_ORNEK   300         // jiroskop sıfır ayarı için ölçüm sayısı
 #define RAD_DERECE          57.2957795f
+#define ISARET_AX   -1.0f
+#define ISARET_AY   -1.0f
+#define ISARET_AZ   -1.0f
+#define ISARET_GX    1.0f
+#define ISARET_GY    1.0f
+#define ISARET_GZ   -1.0f
 
 static i2c_master_bus_handle_t hat;
 static i2c_master_dev_handle_t mpu;
@@ -94,13 +100,13 @@ static bool mpu_olc(float *ax, float *ay, float *az, float *gx, float *gy, float
         ham[i] = (int16_t)((d[2 * i] << 8) | d[2 * i + 1]);
     }
 
-    *ax = ham[0] / 16384.0f;
-    *ay = ham[1] / 16384.0f;
-    *az = ham[2] / 16384.0f;
+    *ax = ISARET_AX * ham[0] / 16384.0f;
+    *ay = ISARET_AY * ham[1] / 16384.0f;
+    *az = ISARET_AZ * ham[2] / 16384.0f;
     // ham[3] sıcaklık, kullanmıyoruz
-    *gx = ham[4] / 131.0f;
-    *gy = ham[5] / 131.0f;
-    *gz = ham[6] / 131.0f;
+    *gx = ISARET_GX * ham[4] / 131.0f;
+    *gy = ISARET_GY * ham[5] / 131.0f;
+    *gz = ISARET_GZ * ham[6] / 131.0f;
 
     return true;
 }
