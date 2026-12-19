@@ -24,6 +24,38 @@
     content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
     margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255, 255, 255, .85);
   }
+    .alt { opacity: .85; font-size: 14px; }
+  #menu, #bitti {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: space-between; padding: 5vh 0 110px; box-sizing: border-box;
+    color: #e8f4ff; text-align: center; pointer-events: none; text-shadow: 0 0 8px #000;
+  }
+  #menu h1 { margin: 0; font-size: 54px; letter-spacing: 10px; }
+  #kartlar { display: flex; gap: 18px; margin-bottom: 14px; pointer-events: auto; }
+  .kart {
+    width: 270px; padding: 14px 18px; border: 2px solid rgba(255, 255, 255, .35); border-radius: 12px;
+    background: rgba(10, 25, 45, .6); cursor: pointer; text-align: left; font-size: 13px;
+    line-height: 1.7; white-space: pre; text-shadow: none;
+  }
+  .kart.secili { border-color: #ffd24a; background: rgba(40, 60, 90, .8); }
+  .kart b { font-size: 22px; display: block; }
+  #bitti { justify-content: center; gap: 14px; padding: 0; background: rgba(40, 0, 0, .45); }
+  #bitti h2 { margin: 0; font-size: 48px; letter-spacing: 6px; color: #ff6b4a; }
+  #can {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: 280px; height: 16px;
+    border: 2px solid rgba(255, 255, 255, .6); border-radius: 4px; background: rgba(0, 0, 0, .35);
+    pointer-events: none; overflow: hidden;
+  }
+  #canDolgu { height: 100%; width: 100%; background: #4ade80; }
+  #canYazi {
+    position: absolute; left: 0; right: 0; top: -1px; font-size: 11px; line-height: 16px;
+    text-align: center; color: #fff; text-shadow: 0 0 3px #000;
+  }
+  #flas {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(255, 0, 0, 0) 40%, rgba(255, 0, 0, .75) 100%);
+  }
+
     #olay {
     position: fixed; left: 50%; top: 30%; transform: translateX(-50%);
     color: #ffd24a; font-size: 20px; font-weight: bold; text-shadow: 0 0 6px #000;
@@ -54,6 +86,20 @@
 <button id="baglan">ESP32'ye baglan</button>
 <div id="uyari">ALCAK IRTIFA</div>
 <div id="olay"></div>
+<div id="can"><div id="canDolgu"></div><span id="canYazi"></span></div>
+<div id="flas"></div>
+<div id="menu">
+  <div><h1>TILTPILOT</h1></div>
+  <div>
+    <div id="kartlar"></div>
+    <div class="alt">Sec: A / D  ya da kartı yana yatır   |   Basla: Bosluk / BOOT</div>
+  </div>
+</div>
+<div id="bitti">
+  <h2>OYUN BITTI</h2>
+  <div id="bittiSkor"></div>
+  <div class="alt">Yeniden baslamak icin Bosluk / BOOT</div>
+</div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -428,6 +474,7 @@ function jetYap(renk = 0x8a949e) {
     alev.position.z = 5.75;
     jet.add(alev);
     jet.userData.alev = alev;
+    jet.userData.govdeMalzeme = govdeMalzeme;
 
     return jet;
 }
@@ -449,14 +496,14 @@ const ileri = new THREE.Vector3();
 
 function ucagiGuncelle(dt) {
     // Girdi hedef açıya çevrilir, uçak oraya yumuşakça gider
-    const hedefBank = girdi.roll * 65 * DERECE;
+        const hedefBank = girdi.roll * model.maxBank * DERECE;
     const hedefPitch = girdi.pitch * 40 * DERECE;
 
-    ucak.bank += (hedefBank - ucak.bank) * (1 - Math.exp(-4 * dt));
-    ucak.pitch += (hedefPitch - ucak.pitch) * (1 - Math.exp(-3 * dt));
+    ucak.bank += (hedefBank - ucak.bank) * (1 - Math.exp(-model.bankHizi * dt));
+    ucak.pitch += (hedefPitch - ucak.pitch) * (1 - Math.exp(-model.pitchHizi * dt));
 
     // Yatan uçak o yöne döner
-    ucak.yaw -= Math.sin(ucak.bank) * 0.9 * dt;
+    ucak.yaw -= Math.sin(ucak.bank) * model.donus * dt;
 
     jet.rotation.set(ucak.pitch, ucak.yaw, -ucak.bank, 'YXZ');
 
@@ -521,7 +568,7 @@ function dunyayiGuncelle() {
 /* ================= SİLAH ================= */
 const MERMI_HIZ = 800;          // metre/saniye
 const MERMI_OMUR = 2.2;         // saniye
-const ATES_HIZI = 14;           // saniyede mermi
+let ATES_HIZI = 14;           // saniyede mermi
 const NISAN_MESAFE = 600;       // iki namlunun mermileri bu mesafede nişangahta birleşir
 
 // Mermi izi: sarı çubuk, önceden 70 tane üretilir ve tekrar tekrar kullanılır
@@ -821,7 +868,7 @@ function dusmanlariGuncelle(dt) {
             if (!mermiKureyeDegdiMi(_mBas, _mSon, d.poz, DUSMAN_YARICAP)) continue;
 
             m.visible = false;
-            d.can -= 1;
+            d.can -= mermiHasari;
             efektYap(_en, 0xffcc66, 2, 10, 0.2, 1);
 
             if (d.can <= 0) {
@@ -831,6 +878,7 @@ function dusmanlariGuncelle(dt) {
                 bekleyenler.push(2.0);
                 skor += 100;
                 oldurulen++;
+                ucak.can = Math.min(ucak.maxCan, ucak.can + 15);
                 mesajGoster('DUSMAN DUSURULDU  +100');
             }
             break;
@@ -962,6 +1010,340 @@ function hudGuncelle() {
 
 
 /* ================= DÖNGÜ ================= */
+/* ================= UÇAK MODELLERİ ================= */
+const MODELLER = [
+    {
+        ad: 'F-16', aciklama: 'Cevik, hizli doner, az can tasir',
+        renk: 0x8a949e, olcek: 1.0, hiz: 100, can: 100,
+        maxBank: 70, bankHizi: 5, pitchHizi: 3.5, donus: 1.1,
+        atesHizi: 16, hasar: 1,
+        puan: { cevik: 5, dayanikli: 2, ates: 3 },
+    },
+    {
+        ad: 'F-35', aciklama: 'Agir ama dayanikli, guclu atis',
+        renk: 0x56606c, olcek: 1.15, hiz: 88, can: 170,
+        maxBank: 55, bankHizi: 3, pitchHizi: 2.4, donus: 0.75,
+        atesHizi: 10, hasar: 1.8,
+        puan: { cevik: 3, dayanikli: 5, ates: 4 },
+    },
+];
+
+let model = MODELLER[0];
+let mermiHasari = 1;                // oyuncunun bir mermisinin hasarı
+
+
+/* ================= OYUN DURUMU ================= */
+// 'menu' : uçak seçimi,  'oyun' : uçuş,  'bitti' : oyun bitti ekranı
+let durum = 'menu';
+let secili = 0;
+let flas = 0;                       // hasar alınca ekranın kırmızı yanması
+let bittiZamani = 0;
+let oncekiAtes = false;
+let enIyi = 0;
+
+try { enIyi = parseInt(localStorage.getItem('tiltpilot_enIyi') || '0', 10) || 0; } catch (e) { /* önemli değil */ }
+
+const menuEl = document.getElementById('menu');
+const bittiEl = document.getElementById('bitti');
+const bittiSkorEl = document.getElementById('bittiSkor');
+const kartlarEl = document.getElementById('kartlar');
+const canKutu = document.getElementById('can');
+const canDolgu = document.getElementById('canDolgu');
+const canYazi = document.getElementById('canYazi');
+const flasEl = document.getElementById('flas');
+const ipucuEl = document.getElementById('ipucu');
+
+// Menüdeki uçak kartları
+function cubuk(n) { return '▮'.repeat(n) + '▯'.repeat(5 - n); }
+
+const kartlar = MODELLER.map((m, i) => {
+    const k = document.createElement('div');
+    k.className = 'kart';
+    k.innerHTML = '<b>' + m.ad + '</b>' + m.aciklama + '\n\n' +
+        'CEVIKLIK     ' + cubuk(m.puan.cevik) + '\n' +
+        'DAYANIKLILIK ' + cubuk(m.puan.dayanikli) + '\n' +
+        'ATES GUCU    ' + cubuk(m.puan.ates);
+    k.addEventListener('click', () => modelSec(i));
+    kartlarEl.appendChild(k);
+    return k;
+});
+
+function modelSec(i) {
+    secili = i;
+    model = MODELLER[i];
+    kartlar.forEach((k, j) => k.classList.toggle('secili', j === i));
+    jet.userData.govdeMalzeme.color.setHex(model.renk);
+    jet.scale.setScalar(model.olcek);
+}
+
+// Duruma göre hangi paneller görünsün
+function panelleriAyarla() {
+    const oyunda = durum === 'oyun';
+
+    hud.style.display = oyunda ? 'block' : 'none';
+    ipucuEl.style.display = oyunda ? 'block' : 'none';
+    nisanEl.style.display = oyunda ? 'block' : 'none';
+    canKutu.style.display = oyunda ? 'block' : 'none';
+    menuEl.style.display = durum === 'menu' ? 'flex' : 'none';
+    bittiEl.style.display = durum === 'bitti' ? 'flex' : 'none';
+
+    if (!oyunda) {
+        uyari.style.display = 'none';
+        for (const is of isaretler) is.e.style.display = 'none';
+    }
+}
+
+// Her şeyi başa alır
+function sifirla() {
+    ucak.poz.set(0, 250, 0);
+    ucak.yaw = 0;
+    ucak.pitch = 0;
+    ucak.bank = 0;
+    ucak.hiz = model.hiz;
+    ucak.can = model.can;
+    ucak.maxCan = model.can;
+    ATES_HIZI = model.atesHizi;
+    mermiHasari = model.hasar;
+
+    for (const d of dusmanlar) sahne.remove(d.govde);
+    dusmanlar.length = 0;
+    bekleyenler.length = 0;
+    skor = 0;
+    oldurulen = 0;
+
+    for (const m of mermiler) m.visible = false;
+    for (const m of dMermiler) m.visible = false;
+    for (const e of efektler) e.visible = false;
+
+    jet.visible = true;
+    jet.rotation.set(0, 0, 0);
+    kameraHazir = false;
+    flas = 0;
+    olaySayac = 0;
+    olayEl.style.opacity = 0;
+}
+
+function oyunuBaslat() {
+    sifirla();
+    durum = 'oyun';
+    panelleriAyarla();
+}
+
+function oyunBitti() {
+    durum = 'bitti';
+    bittiZamani = performance.now();
+    patlat(ucak.poz);
+    jet.visible = false;
+
+    const yeniRekor = skor > enIyi;
+    if (yeniRekor) {
+        enIyi = skor;
+        try { localStorage.setItem('tiltpilot_enIyi', String(enIyi)); } catch (e) { /* önemli değil */ }
+    }
+
+    bittiSkorEl.textContent = 'Skor: ' + skor + '   (' + oldurulen + ' dusman)   En iyi: ' + enIyi +
+        (yeniRekor ? '   YENI REKOR!' : '');
+    panelleriAyarla();
+}
+
+function menuyeDon() {
+    sifirla();
+    durum = 'menu';
+    panelleriAyarla();
+}
+
+function menuGuncelle(atesBasildi) {
+    // Seçim: kartı yana yatır (ya da A / D, 1 / 2)
+    if ((girdi.roll > 0.6 || tus.Digit2) && secili !== 1) modelSec(1);
+    if ((girdi.roll < -0.6 || tus.Digit1) && secili !== 0) modelSec(0);
+
+    // Uçak yavaşça dönerek sergilenir
+    jet.visible = true;
+    jet.position.copy(ucak.poz);
+    jet.rotation.set(0.08, performance.now() * 0.0006, -0.12, 'YXZ');
+    jet.userData.alev.scale.set(1, 1 + 0.12 * Math.sin(performance.now() * 0.05), 1);
+
+    kamera.position.set(ucak.poz.x, ucak.poz.y + 5, ucak.poz.z + 30);
+    kamera.lookAt(ucak.poz);
+
+    if (atesBasildi) oyunuBaslat();
+}
+
+
+/* ================= HASAR ================= */
+function hasarAl(miktar) {
+    if (durum !== 'oyun') return;
+
+    ucak.can -= miktar;
+    flas = Math.max(flas, 0.5);
+
+    if (ucak.can <= 0) {
+        ucak.can = 0;
+        oyunBitti();
+    }
+}
+
+// Denize çok yaklaşırsan can gider
+function denizTemasi(dt) {
+    if (ucak.poz.y <= 8.01) hasarAl(25 * dt);
+}
+
+// Düşmanla çarpışma: ikisi de zarar görür
+function carpismaGuncelle() {
+    if (durum !== 'oyun') return;
+
+    for (let i = dusmanlar.length - 1; i >= 0; i--) {
+        const d = dusmanlar[i];
+
+        if (d.poz.distanceTo(ucak.poz) < 16) {
+            patlat(d.poz);
+            sahne.remove(d.govde);
+            dusmanlar.splice(i, 1);
+            bekleyenler.push(2.0);
+            mesajGoster('CARPISMA!');
+            hasarAl(40);
+        }
+    }
+}
+
+function canGuncelle(dt) {
+    flas = Math.max(0, flas - dt * 1.8);
+    flasEl.style.opacity = flas;
+
+    if (durum === 'oyun') {
+        const oran = Math.max(0, ucak.can / ucak.maxCan);
+
+        canDolgu.style.width = (oran * 100) + '%';
+        canDolgu.style.background = oran > 0.5 ? '#4ade80' : (oran > 0.25 ? '#facc15' : '#ef4444');
+        canYazi.textContent = model.ad + '   ' + Math.ceil(ucak.can) + ' / ' + ucak.maxCan;
+    }
+}
+
+
+/* ================= DÜŞMAN YAPAY ZEKÂSI VE ATEŞİ ================= */
+const DM_HIZ = 520;                 // düşman mermisi hızı
+const DM_HASAR = 1.5;                 // bir isabetin vereceği hasar
+const OYUNCU_YARICAP = 9;
+
+const dMermiGeo = new THREE.CylinderGeometry(0.5, 0.5, 20, 6);
+dMermiGeo.rotateX(Math.PI / 2);
+const dMermiMalzeme = new THREE.MeshBasicMaterial({ color: 0xff3b2a, fog: false });
+const dMermiler = [];
+
+for (let i = 0; i < 60; i++) {
+    const m = new THREE.Mesh(dMermiGeo, dMermiMalzeme);
+    m.visible = false;
+    m.userData = { omur: 0, hiz: new THREE.Vector3() };
+    sahne.add(m);
+    dMermiler.push(m);
+}
+
+const _dmIleri = new THREE.Vector3();
+const _dmYon = new THREE.Vector3();
+const _dmHedef = new THREE.Vector3();
+const _dmBakis = new THREE.Vector3();
+const _dmOnceki = new THREE.Vector3();
+const _dmFark = new THREE.Vector3();
+
+// Yakındaki düşmanlar oyuncuya doğru döner
+function dusmanYapayZeka() {
+    if (durum !== 'oyun') return;
+
+    for (const d of dusmanlar) {
+        const dx = ucak.poz.x - d.poz.x;
+        const dz = ucak.poz.z - d.poz.z;
+        const yatay = Math.hypot(dx, dz);
+
+        if (yatay < 1800 && yatay > 350) {
+            let fark = Math.atan2(-dx, -dz) - d.yaw;
+            fark = Math.atan2(Math.sin(fark), Math.cos(fark));
+
+            d.donus = sinirla(fark * 1.5, -0.45, 0.45);
+            d.donusSayac = 1;               // rastgele viraj sayacı araya girmesin
+            d.hedefY = Math.max(ucak.poz.y, 100);
+        }
+    }
+}
+
+function dusmanMermisiAt(d) {
+    const m = dMermiler.find((x) => !x.visible);
+    if (!m) return;
+
+    _dmIleri.set(0, 0, -1).applyQuaternion(d.govde.quaternion);
+    m.position.copy(d.poz).addScaledVector(_dmIleri, 9);
+
+    // Oyuncunun gideceği yere nişan alır, biraz da sapar
+    const mesafe = m.position.distanceTo(ucak.poz);
+    const sure = mesafe / DM_HIZ;
+    _dmHedef.copy(ucak.poz).addScaledVector(ileri, ucak.hiz * sure);
+
+    const sapma = mesafe * 0.045;
+    _dmHedef.x += rastgele(-sapma, sapma);
+    _dmHedef.y += rastgele(-sapma, sapma);
+    _dmHedef.z += rastgele(-sapma, sapma);
+
+    _dmYon.subVectors(_dmHedef, m.position).normalize();
+
+    m.userData.hiz.copy(_dmYon).multiplyScalar(DM_HIZ);
+    m.userData.omur = 2.5;
+    m.lookAt(_dmBakis.copy(m.position).add(_dmYon));
+    m.visible = true;
+}
+
+function dusmanAtesiGuncelle(dt) {
+    for (const d of dusmanlar) {
+        if (d.atesSayac === undefined) {
+            d.atesSayac = rastgele(2, 4);
+            d.salvo = 0;
+            d.salvoSayac = 0;
+        }
+        d.atesSayac -= dt;
+
+        _dmFark.subVectors(ucak.poz, d.poz);
+        const mesafe = _dmFark.length();
+
+        // Oyuncu önündeyse ve yakınsa kısa bir seri ateş başlatır
+        if (durum === 'oyun' && d.salvo === 0 && d.atesSayac <= 0 && mesafe < 900 && mesafe > 120) {
+            _dmIleri.set(0, 0, -1).applyQuaternion(d.govde.quaternion);
+
+            if (_dmFark.normalize().dot(_dmIleri) > 0.94) {
+                d.salvo = 6;
+                d.salvoSayac = 0;
+            }
+        }
+
+        if (d.salvo > 0) {
+            d.salvoSayac -= dt;
+
+            if (d.salvoSayac <= 0) {
+                d.salvoSayac = 0.1;
+                d.salvo--;
+                dusmanMermisiAt(d);
+
+                if (d.salvo === 0) d.atesSayac = rastgele(4, 7);
+            }
+        }
+    }
+
+    for (const m of dMermiler) {
+        if (!m.visible) continue;
+
+        _dmOnceki.copy(m.position);
+        m.position.addScaledVector(m.userData.hiz, dt);
+        m.userData.omur -= dt;
+
+        if (durum === 'oyun' && mermiKureyeDegdiMi(_dmOnceki, m.position, ucak.poz, OYUNCU_YARICAP)) {
+            m.visible = false;
+            efektYap(m.position, 0xffcc66, 2, 10, 0.2, 1);
+            hasarAl(DM_HASAR);
+        } else if (m.userData.omur <= 0 || m.position.y <= 0) {
+            m.visible = false;
+        }
+    }
+}
+
+
+/* ================= DÖNGÜ ================= */
 let onceki = performance.now();
 
 function dongu(simdi) {
@@ -969,20 +1351,53 @@ function dongu(simdi) {
     onceki = simdi;
 
     girdiyiGuncelle(dt);
-    ucagiGuncelle(dt);
-    kameraGuncelle(dt);
-    silahGuncelle(dt);
-    dusmanlariGuncelle(dt);
+
+    // Ateş tuşuna yeni basıldı mı? (menüde başlatmak için kullanılır)
+    const atesGirdisi = girdi.ates || !!tus.Enter;
+    const atesBasildi = atesGirdisi && !oncekiAtes;
+    oncekiAtes = atesGirdisi;
+
+    if (durum !== 'oyun') girdi.ates = false;       // menüde ve bitişte silah çalışmasın
+
+    if (durum === 'menu') {
+        menuGuncelle(atesBasildi);
+    } else {
+        if (durum === 'bitti' && atesBasildi && performance.now() - bittiZamani > 1500) {
+            menuyeDon();
+            requestAnimationFrame(dongu);
+            return;
+        }
+
+        if (durum === 'oyun') {
+            ucagiGuncelle(dt);
+            denizTemasi(dt);
+        }
+
+        kameraGuncelle(dt);
+        silahGuncelle(dt);
+        dusmanYapayZeka();
+        dusmanlariGuncelle(dt);
+        dusmanAtesiGuncelle(dt);
+        carpismaGuncelle();
+    }
+
     efektleriGuncelle(dt);
     dunyayiGuncelle();
-    nisanGuncelle();
-    isaretleriGuncelle();
-    hudGuncelle();
+
+    if (durum === 'oyun') {
+        nisanGuncelle();
+        isaretleriGuncelle();
+        hudGuncelle();
+    }
+    canGuncelle(dt);
 
     renderer.render(sahne, kamera);
     requestAnimationFrame(dongu);
 }
 
+sifirla();
+modelSec(0);
+panelleriAyarla();
 requestAnimationFrame(dongu);
 </script>
 </body>
