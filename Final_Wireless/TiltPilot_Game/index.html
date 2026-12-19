@@ -24,6 +24,16 @@
     content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
     margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255, 255, 255, .85);
   }
+    #olay {
+    position: fixed; left: 50%; top: 30%; transform: translateX(-50%);
+    color: #ffd24a; font-size: 20px; font-weight: bold; text-shadow: 0 0 6px #000;
+    pointer-events: none; opacity: 0;
+  }
+  .isaret { position: fixed; left: 0; top: 0; pointer-events: none; color: #ff5a4a; font-size: 12px; text-shadow: 0 0 4px #000; }
+  .isaret .kutu { position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; border: 2px solid #ff5a4a; }
+  .isaret .ok { position: absolute; left: -10px; top: -14px; font-size: 22px; line-height: 28px; }
+  .isaret .mesafe { position: absolute; left: -30px; top: 26px; width: 60px; text-align: center; }
+
   #baglan {
     position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
     font: inherit; font-size: 16px; padding: 12px 26px; border: 0; border-radius: 10px;
@@ -43,6 +53,7 @@
 <div id="nisan"></div>
 <button id="baglan">ESP32'ye baglan</button>
 <div id="uyari">ALCAK IRTIFA</div>
+<div id="olay"></div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -355,11 +366,11 @@ for (let i = 0; i < 160; i++) {
 
 
 /* ================= UÇAK (basit şekillerden) ================= */
-function jetYap() {
+function jetYap(renk = 0x8a949e) {
     const jet = new THREE.Group();
 
     const govdeMalzeme = new THREE.MeshStandardMaterial({
-        color: 0x8a949e, metalness: 0.3, roughness: 0.5, flatShading: true, side: THREE.DoubleSide,
+        color: renk, metalness: 0.3, roughness: 0.5, flatShading: true, side: THREE.DoubleSide,
     });
     const camMalzeme = new THREE.MeshStandardMaterial({ color: 0x14243a, metalness: 0.8, roughness: 0.15 });
 
@@ -637,6 +648,281 @@ function silahGuncelle(dt) {
     }
 }
 
+/* ================= DÜŞMANLAR ================= */
+const DUSMAN_CAN = 10;              // kaç mermi isabetiyle düşer
+const DUSMAN_YARICAP = 10;          // vurulabilir alan (metre)
+const dusmanlar = [];
+const bekleyenler = [];             // yeniden doğmayı bekleyenlerin kalan süreleri
+let skor = 0;
+let oldurulen = 0;
+
+function sinirla(x, a, b) { return Math.max(a, Math.min(b, x)); }
+
+// Efektler (patlama, kıvılcım, duman): önceden üretilen renkli küreler
+const efektGeo = new THREE.SphereGeometry(1, 10, 8);
+const efektler = [];
+
+for (let i = 0; i < 90; i++) {
+    const m = new THREE.Mesh(
+        efektGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })
+    );
+    m.visible = false;
+    m.userData = { yas: 0, omur: 1, bas: 1, son: 1, opaklik: 1, yukari: 0 };
+    sahne.add(m);
+    efektler.push(m);
+}
+
+function efektYap(konum, renk, bas, son, omur, opaklik, yukari = 0) {
+    const e = efektler.find((x) => !x.visible);
+    if (!e) return;
+
+    e.position.copy(konum);
+    e.material.color.setHex(renk);
+    e.material.opacity = opaklik;
+    e.scale.setScalar(bas);
+    e.userData = { yas: 0, omur, bas, son, opaklik, yukari };
+    e.visible = true;
+}
+
+function patlat(konum) {
+    efektYap(konum, 0xffffff, 5, 45, 0.25, 1);
+    efektYap(konum, 0xff8a1e, 8, 60, 0.9, 0.9);
+    efektYap(konum, 0xffc040, 4, 35, 0.6, 0.9);
+
+    for (let i = 0; i < 5; i++) {
+        _yer.set(rastgele(-12, 12), rastgele(-6, 10), rastgele(-12, 12)).add(konum);
+        efektYap(_yer, 0x333333, 10, 55, 2.0, 0.55, 12);
+    }
+}
+
+function efektleriGuncelle(dt) {
+    for (const e of efektler) {
+        if (!e.visible) continue;
+
+        const u = e.userData;
+        u.yas += dt;
+        const t = u.yas / u.omur;
+
+        if (t >= 1) {
+            e.visible = false;
+            continue;
+        }
+        e.scale.setScalar(u.bas + (u.son - u.bas) * t);
+        e.material.opacity = u.opaklik * (1 - t);
+        e.position.y += u.yukari * dt;
+    }
+}
+
+// Düşman jeti: oyuncunun çevresinde rastgele bir yerde doğar
+function dusmanDogur() {
+    const govde = jetYap(0xb04a3a);
+    const aci = Math.random() * Math.PI * 2;
+    const mesafe = rastgele(1000, 1800);
+
+    const d = {
+        govde,
+        poz: new THREE.Vector3(
+            ucak.poz.x + Math.sin(aci) * mesafe,
+            rastgele(150, 400),
+            ucak.poz.z + Math.cos(aci) * mesafe
+        ),
+        yaw: 0, pitch: 0, bank: 0,
+        hiz: rastgele(60, 85),
+        can: DUSMAN_CAN,
+        donus: 0, donusSayac: 0,
+        hedefY: rastgele(150, 400),
+    };
+
+    // Başlangıçta oyuncuya doğru bakar, biraz sapmayla
+    d.yaw = Math.atan2(-(ucak.poz.x - d.poz.x), -(ucak.poz.z - d.poz.z)) + rastgele(-0.8, 0.8);
+
+    govde.position.copy(d.poz);
+    sahne.add(govde);
+    dusmanlar.push(d);
+}
+
+// Ekranın ortasında kısa mesaj
+const olayEl = document.getElementById('olay');
+let olaySayac = 0;
+
+function mesajGoster(metin) {
+    olayEl.textContent = metin;
+    olayEl.style.opacity = 1;
+    olaySayac = 1.5;
+}
+
+const _yer = new THREE.Vector3();
+const _dIleri = new THREE.Vector3();
+const _mBas = new THREE.Vector3();
+const _mSon = new THREE.Vector3();
+const _ab = new THREE.Vector3();
+const _ac = new THREE.Vector3();
+const _en = new THREE.Vector3();
+
+// Mermi bu karede a'dan b'ye gitti: küreye değdi mi?
+function mermiKureyeDegdiMi(a, b, merkez, yaricap) {
+    _ab.subVectors(b, a);
+    const uzunluk2 = _ab.lengthSq();
+    let t = 0;
+
+    if (uzunluk2 > 0) {
+        t = sinirla(_ac.subVectors(merkez, a).dot(_ab) / uzunluk2, 0, 1);
+    }
+    _en.copy(a).addScaledVector(_ab, t);
+    return _en.distanceToSquared(merkez) < yaricap * yaricap;
+}
+
+function dusmanlariGuncelle(dt) {
+    // Hareket: sakin virajlar, irtifa değiştirme, çok uzaklaşırlarsa oyuncuya dönüş
+    for (const d of dusmanlar) {
+        d.donusSayac -= dt;
+        if (d.donusSayac <= 0) {
+            d.donus = rastgele(-0.35, 0.35);
+            d.donusSayac = rastgele(2, 5);
+            d.hedefY = rastgele(150, 420);
+        }
+
+        const dx = ucak.poz.x - d.poz.x;
+        const dz = ucak.poz.z - d.poz.z;
+        let donus = d.donus;
+
+        if (Math.hypot(dx, dz) > 2200) {
+            let fark = Math.atan2(-dx, -dz) - d.yaw;
+            fark = Math.atan2(Math.sin(fark), Math.cos(fark));      // -180..+180 aralığına al
+            donus = Math.sign(fark) * 0.5;
+        }
+
+        d.yaw += donus * dt;
+        d.bank += (sinirla(-donus * 1.8, -0.9, 0.9) - d.bank) * (1 - Math.exp(-3 * dt));
+
+        const hedefPitch = sinirla((d.hedefY - d.poz.y) * 0.004, -0.35, 0.35);
+        d.pitch += (hedefPitch - d.pitch) * (1 - Math.exp(-2 * dt));
+
+        d.govde.rotation.set(d.pitch, d.yaw, -d.bank, 'YXZ');
+        _dIleri.set(0, 0, -1).applyQuaternion(d.govde.quaternion);
+        d.poz.addScaledVector(_dIleri, d.hiz * dt);
+        if (d.poz.y < 60) d.poz.y = 60;
+
+        d.govde.position.copy(d.poz);
+        d.govde.userData.alev.scale.set(1, 1 + 0.12 * Math.sin(performance.now() * 0.05), 1);
+    }
+
+    // Mermi isabeti
+    for (const m of mermiler) {
+        if (!m.visible) continue;
+
+        _mSon.copy(m.position);
+        _mBas.copy(m.position).addScaledVector(m.userData.hiz, -dt);
+
+        for (let i = dusmanlar.length - 1; i >= 0; i--) {
+            const d = dusmanlar[i];
+
+            if (!mermiKureyeDegdiMi(_mBas, _mSon, d.poz, DUSMAN_YARICAP)) continue;
+
+            m.visible = false;
+            d.can -= 1;
+            efektYap(_en, 0xffcc66, 2, 10, 0.2, 1);
+
+            if (d.can <= 0) {
+                patlat(d.poz);
+                sahne.remove(d.govde);
+                dusmanlar.splice(i, 1);
+                bekleyenler.push(2.0);
+                skor += 100;
+                oldurulen++;
+                mesajGoster('DUSMAN DUSURULDU  +100');
+            }
+            break;
+        }
+    }
+
+    // Düşenlerin yerine yenisi gelir; skor arttıkça aynı anda daha çok düşman olur
+    const hedefSayi = Math.min(3 + Math.floor(skor / 500), 6);
+
+    for (let i = bekleyenler.length - 1; i >= 0; i--) {
+        bekleyenler[i] -= dt;
+        if (bekleyenler[i] <= 0) {
+            bekleyenler.splice(i, 1);
+            dusmanDogur();
+        }
+    }
+    while (dusmanlar.length + bekleyenler.length < hedefSayi) {
+        dusmanDogur();
+    }
+
+    if (olaySayac > 0) {
+        olaySayac -= dt;
+        if (olaySayac <= 0) olayEl.style.opacity = 0;
+    }
+}
+
+
+/* ================= DÜŞMAN İŞARETLERİ =================
+   Ekrandaysa kırmızı kutu ve mesafe, ekran dışındaysa kenarda yön oku */
+const isaretler = [];
+
+for (let i = 0; i < 8; i++) {
+    const e = document.createElement('div');
+    e.className = 'isaret';
+    e.innerHTML = '<div class="kutu"></div><div class="ok">▶</div><div class="mesafe"></div>';
+    e.style.display = 'none';
+    document.body.appendChild(e);
+    isaretler.push({ e, kutu: e.children[0], ok: e.children[1], mesafe: e.children[2] });
+}
+
+const _gNokta = new THREE.Vector3();
+const _kNokta = new THREE.Vector3();
+
+function isaretleriGuncelle() {
+    for (let i = 0; i < isaretler.length; i++) {
+        const is = isaretler[i];
+        const d = dusmanlar[i];
+
+        if (!d) {
+            is.e.style.display = 'none';
+            continue;
+        }
+
+        _kNokta.copy(d.poz).applyMatrix4(kamera.matrixWorldInverse);
+        const arkada = _kNokta.z > 0;
+
+        _gNokta.copy(d.poz).project(kamera);
+        let x = _gNokta.x;
+        let y = _gNokta.y;
+
+        if (arkada) {       // kameranın arkasındaki noktalar ters yansır, düzeltiyoruz
+            x = -x;
+            y = -y;
+        }
+
+        const disarida = arkada || Math.abs(x) > 0.92 || Math.abs(y) > 0.86;
+
+        if (disarida) {
+            const m = Math.max(Math.abs(x) / 0.92, Math.abs(y) / 0.86);
+            if (m < 0.001) {
+                x = 0;
+                y = -0.86;
+            } else {
+                x /= m;
+                y /= m;
+            }
+        }
+
+        const px = (x * 0.5 + 0.5) * innerWidth;
+        const py = (-y * 0.5 + 0.5) * innerHeight;
+
+        is.e.style.display = 'block';
+        is.e.style.transform = 'translate(' + px + 'px, ' + py + 'px)';
+        is.kutu.style.display = disarida ? 'none' : 'block';
+        is.ok.style.display = disarida ? 'block' : 'none';
+
+        if (disarida) {
+            is.ok.style.transform = 'rotate(' + Math.atan2(-y, x) + 'rad)';
+        }
+        is.mesafe.textContent = Math.round(d.poz.distanceTo(ucak.poz)) + ' m';
+    }
+}
 
 /* ================= NİŞANGAH ================= */
 const nisanEl = document.getElementById('nisan');
@@ -661,6 +947,7 @@ function hudGuncelle() {
     const sat = (ad, deger) => ad.padEnd(9) + deger;
 
     hud.textContent = [
+        sat('SKOR', skor + '   (' + oldurulen + ' dusman)'),
         sat('HIZ', Math.round(ucak.hiz * 3.6) + ' km/h'),
         sat('IRTIFA', Math.round(ucak.poz.y) + ' m'),
         sat('YATIS', (ucak.bank / DERECE).toFixed(0) + '°'),
@@ -685,8 +972,11 @@ function dongu(simdi) {
     ucagiGuncelle(dt);
     kameraGuncelle(dt);
     silahGuncelle(dt);
+    dusmanlariGuncelle(dt);
+    efektleriGuncelle(dt);
     dunyayiGuncelle();
     nisanGuncelle();
+    isaretleriGuncelle();
     hudGuncelle();
 
     renderer.render(sahne, kamera);
