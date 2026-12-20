@@ -56,6 +56,11 @@
     background: radial-gradient(ellipse at center, rgba(255, 0, 0, 0) 40%, rgba(255, 0, 0, .75) 100%);
   }
 
+    #isabet {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #ff4a3a;
+    font-size: 34px; font-weight: bold; text-shadow: 0 0 6px #000; pointer-events: none; opacity: 0;
+  }
+
     #olay {
     position: fixed; left: 50%; top: 30%; transform: translateX(-50%);
     color: #ffd24a; font-size: 20px; font-weight: bold; text-shadow: 0 0 6px #000;
@@ -86,6 +91,7 @@
 <button id="baglan">ESP32'ye baglan</button>
 <div id="uyari">ALCAK IRTIFA</div>
 <div id="olay"></div>
+<div id="isabet">✕</div>
 <div id="can"><div id="canDolgu"></div><span id="canYazi"></span></div>
 <div id="flas"></div>
 <div id="menu">
@@ -285,7 +291,7 @@ renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
 const sahne = new THREE.Scene();
-const UFUK_RENGI = 0xcfe6f7;
+const UFUK_RENGI = 0xf0a878;    
 sahne.fog = new THREE.Fog(UFUK_RENGI, 800, 6000);
 
 const kamera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 1, 20000);
@@ -297,12 +303,14 @@ addEventListener('resize', () => {
 });
 
 // Işıklar
-sahne.add(new THREE.HemisphereLight(0xbfd9ff, 0x2a4a6a, 1.0));
-const gunes = new THREE.DirectionalLight(0xfff2d6, 2.2);
-gunes.position.set(-300, 500, -200);
+// Gün batımı: alçak, sıcak renkli güneş
+const GUNES_YONU = new THREE.Vector3(-0.45, 0.16, -0.88).normalize();
+sahne.add(new THREE.HemisphereLight(0xffd2a8, 0x24405e, 1.0));
+const gunes = new THREE.DirectionalLight(0xffb070, 2.4);
+gunes.position.copy(GUNES_YONU).multiplyScalar(600);
 sahne.add(gunes);
 
-// Gökyüzü: yukarısı koyu mavi, ufuk açık
+// Gökyüzü: yukarısı koyu mavi, ortası pembe, ufuk turuncu, güneş diski ve parıltısı
 const gok = new THREE.Mesh(
     new THREE.SphereGeometry(9000, 24, 12),
     new THREE.ShaderMaterial({
@@ -310,8 +318,10 @@ const gok = new THREE.Mesh(
         depthWrite: false,
         fog: false,
         uniforms: {
-            ust: { value: new THREE.Color(0x2b6cc4) },
+            ust: { value: new THREE.Color(0x233c78) },
+            orta: { value: new THREE.Color(0xc8607a) },
             alt: { value: new THREE.Color(UFUK_RENGI) },
+            gunes: { value: GUNES_YONU },
         },
         vertexShader: `
             varying vec3 vP;
@@ -321,11 +331,18 @@ const gok = new THREE.Mesh(
             }`,
         fragmentShader: `
             uniform vec3 ust;
+            uniform vec3 orta;
             uniform vec3 alt;
+            uniform vec3 gunes;
             varying vec3 vP;
             void main() {
-                float h = clamp(normalize(vP).y * 1.6, 0.0, 1.0);
-                gl_FragColor = vec4(mix(alt, ust, pow(h, 0.6)), 1.0);
+                vec3 d = normalize(vP);
+                vec3 renk = mix(alt, orta, smoothstep(0.0, 0.18, d.y));
+                renk = mix(renk, ust, smoothstep(0.12, 0.65, d.y));
+                float g = max(dot(d, gunes), 0.0);
+                renk += vec3(1.0, 0.55, 0.25) * pow(g, 6.0) * 0.45;
+                renk += vec3(1.0, 0.9, 0.7) * pow(g, 900.0) * 3.0;
+                gl_FragColor = vec4(renk, 1.0);
                 #include <colorspace_fragment>
             }`,
     })
@@ -733,6 +750,7 @@ function efektYap(konum, renk, bas, son, omur, opaklik, yukari = 0) {
 }
 
 function patlat(konum) {
+    patlamaEtkisi(konum);
     efektYap(konum, 0xffffff, 5, 45, 0.25, 1);
     efektYap(konum, 0xff8a1e, 8, 60, 0.9, 0.9);
     efektYap(konum, 0xffc040, 4, 35, 0.6, 0.9);
@@ -870,6 +888,8 @@ function dusmanlariGuncelle(dt) {
             m.visible = false;
             d.can -= mermiHasari;
             efektYap(_en, 0xffcc66, 2, 10, 0.2, 1);
+            ses.isabet();
+            isabetSayac = 0.15;
 
             if (d.can <= 0) {
                 patlat(d.poz);
@@ -1342,6 +1362,193 @@ function dusmanAtesiGuncelle(dt) {
     }
 }
 
+/* ================= SES VE ATIŞ HİSSİ ================= */
+let sarsinti = 0;                   // kamera titremesi (metre)
+let isabetSayac = 0;                // isabet işaretinin kalan süresi
+const isabetEl = document.getElementById('isabet');
+
+// Sesler dosyadan değil, tarayıcının ses motoruyla anlık üretilir
+const ses = {
+    ctx: null, master: null, gurultu: null, motor: null,
+
+    // Tarayıcılar sesi ancak kullanıcı bir tuşa basınca / tıklayınca açar
+    baslat() {
+        if (ses.ctx) {
+            if (ses.ctx.state === 'suspended') ses.ctx.resume();
+            return;
+        }
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            const c = new AC();
+            ses.ctx = c;
+
+            ses.master = c.createGain();
+            ses.master.gain.value = 0.5;
+            ses.master.connect(c.destination);
+
+            // 1 saniyelik rastgele gürültü: patlama, ateş ve rüzgâr sesinin ham maddesi
+            const tampon = c.createBuffer(1, c.sampleRate, c.sampleRate);
+            const v = tampon.getChannelData(0);
+            for (let i = 0; i < v.length; i++) v[i] = Math.random() * 2 - 1;
+            ses.gurultu = tampon;
+
+            // Motor: testere dalgası + alçak geçiren filtre
+            const o = c.createOscillator();
+            o.type = 'sawtooth';
+            o.frequency.value = 60;
+            const f = c.createBiquadFilter();
+            f.type = 'lowpass';
+            f.frequency.value = 300;
+            const g = c.createGain();
+            g.gain.value = 0;
+            o.connect(f); f.connect(g); g.connect(ses.master);
+            o.start();
+
+            // Rüzgâr / jet gürültüsü
+            const n = c.createBufferSource();
+            n.buffer = tampon;
+            n.loop = true;
+            const nf = c.createBiquadFilter();
+            nf.type = 'bandpass';
+            nf.frequency.value = 900;
+            nf.Q.value = 0.6;
+            const ng = c.createGain();
+            ng.gain.value = 0;
+            n.connect(nf); nf.connect(ng); ng.connect(ses.master);
+            n.start();
+
+            ses.motor = { o, f, g, ng };
+        } catch (e) {
+            ses.ctx = null;
+        }
+    },
+
+    // Gürültü patlaması: filtre frekansı fBas'tan fSon'a düşer, ses söner
+    gurultuAt(sure, fBas, fSon, kazanc) {
+        const c = ses.ctx;
+        if (!c) return;
+        const t = c.currentTime;
+
+        const s = c.createBufferSource();
+        s.buffer = ses.gurultu;
+        const f = c.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(fBas, t);
+        f.frequency.exponentialRampToValueAtTime(fSon, t + sure);
+        const g = c.createGain();
+        g.gain.setValueAtTime(kazanc, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + sure);
+
+        s.connect(f); f.connect(g); g.connect(ses.master);
+        s.start(t);
+        s.stop(t + sure + 0.05);
+    },
+
+    // Kısa ton: frekans fBas'tan fSon'a kayar
+    tonAt(fBas, fSon, sure, kazanc, tip) {
+        const c = ses.ctx;
+        if (!c) return;
+        const t = c.currentTime;
+
+        const o = c.createOscillator();
+        o.type = tip;
+        o.frequency.setValueAtTime(fBas, t);
+        o.frequency.exponentialRampToValueAtTime(fSon, t + sure);
+        const g = c.createGain();
+        g.gain.setValueAtTime(kazanc, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + sure);
+
+        o.connect(g); g.connect(ses.master);
+        o.start(t);
+        o.stop(t + sure + 0.05);
+    },
+
+    ates() { ses.gurultuAt(0.09, 5000, 700, 0.22); ses.tonAt(190, 60, 0.07, 0.12, 'square'); },
+    isabet() { ses.tonAt(1300, 1900, 0.05, 0.1, 'sine'); },
+    hasar() { ses.gurultuAt(0.2, 900, 120, 0.5); ses.tonAt(120, 45, 0.18, 0.4, 'sine'); },
+    alarm() { ses.tonAt(880, 880, 0.12, 0.06, 'square'); },
+    patlama(guc) { ses.gurultuAt(1.0, 1800, 50, 0.9 * guc); ses.tonAt(95, 28, 0.7, 0.5 * guc, 'sine'); },
+
+    // Motor sesi uçağın hızına ve burun açısına göre değişir
+    motorGuncelle() {
+        if (!ses.motor) return;
+        const t = ses.ctx.currentTime;
+        const oyunda = durum === 'oyun';
+        const menude = durum === 'menu';
+
+        ses.motor.g.gain.setTargetAtTime(oyunda ? 0.1 : (menude ? 0.04 : 0), t, 0.2);
+        ses.motor.ng.gain.setTargetAtTime(oyunda ? 0.03 + 0.05 * Math.abs(Math.sin(ucak.bank)) : 0, t, 0.2);
+        ses.motor.o.frequency.setTargetAtTime(55 + ucak.hiz * 0.4 + ucak.pitch * 25, t, 0.15);
+        ses.motor.f.frequency.setTargetAtTime(250 + ucak.hiz * 3, t, 0.15);
+    },
+};
+
+for (const olay of ['keydown', 'pointerdown', 'click']) addEventListener(olay, ses.baslat);
+
+// Patlama: ses ve titreme, uzaklığa göre güçlü ya da zayıf
+function patlamaEtkisi(konum) {
+    const guc = Math.max(0.15, 1 - konum.distanceTo(ucak.poz) / 1200);
+    ses.patlama(guc);
+    sarsinti = Math.max(sarsinti, 1.5 * guc * guc);
+}
+
+let sesAtesSayac = 0;
+let oncekiCan = 0;
+let hasarSesSayac = 0;
+let alarmSayac = 0;
+
+function sesGuncelle(dt) {
+    const oyunda = durum === 'oyun';
+
+    // Ateş: her mermide bir vuruş sesi ve hafif titreme
+    if (oyunda && girdi.ates) {
+        sesAtesSayac -= dt;
+        while (sesAtesSayac <= 0) {
+            sesAtesSayac += 1 / ATES_HIZI;
+            ses.ates();
+        }
+        sarsinti = Math.max(sarsinti, 0.15);
+    } else {
+        sesAtesSayac = 0;
+    }
+
+    // Can düştüyse: ses ve titreme (hasar ne kadar büyükse o kadar sert)
+    hasarSesSayac -= dt;
+    if (oyunda && ucak.can < oncekiCan - 0.01) {
+        if (hasarSesSayac <= 0) {
+            ses.hasar();
+            hasarSesSayac = 0.2;
+        }
+        sarsinti = Math.max(sarsinti, Math.min(0.9, (oncekiCan - ucak.can) * 0.25));
+    }
+    oncekiCan = ucak.can;
+
+    // Alçak irtifa ya da az can: bip bip
+    if (oyunda && (ucak.alcak || ucak.can < ucak.maxCan * 0.25)) {
+        alarmSayac -= dt;
+        if (alarmSayac <= 0) {
+            ses.alarm();
+            alarmSayac = 0.45;
+        }
+    }
+
+    // İsabet işareti nişangahın üstünde kısa süre yanar
+    isabetSayac = Math.max(0, isabetSayac - dt);
+    isabetEl.style.opacity = isabetSayac / 0.15;
+    isabetEl.style.left = nisanEl.style.left;
+    isabetEl.style.top = nisanEl.style.top;
+    isabetEl.style.display = oyunda ? 'block' : 'none';
+
+    // Kamera titremesi (kamera her karede yumuşakça yerine döner)
+    if (sarsinti > 0) {
+        kamera.position.x += rastgele(-1, 1) * sarsinti * 1.2;
+        kamera.position.y += rastgele(-1, 1) * sarsinti * 1.2;
+        sarsinti = Math.max(0, sarsinti - dt * 3);
+    }
+
+    ses.motorGuncelle();
+}
 
 /* ================= DÖNGÜ ================= */
 let onceki = performance.now();
@@ -1390,7 +1597,7 @@ function dongu(simdi) {
         hudGuncelle();
     }
     canGuncelle(dt);
-
+    sesGuncelle(dt);
     renderer.render(sahne, kamera);
     requestAnimationFrame(dongu);
 }
