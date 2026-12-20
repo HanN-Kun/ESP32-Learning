@@ -2,13 +2,13 @@
 
 A hands-on learning log for the **ESP32**, built one small project at a time.
 
-The goal is to get comfortable with the board itself and every peripheral it has, starting from simple GPIO and working up to more advanced features. Wi-Fi and Bluetooth were intentionally left for the end, so the fundamentals came first. Levels 1–6 are complete and the final wireless stage is in progress.
+The goal is to get comfortable with the board itself and every peripheral it has, starting from simple GPIO and working up to more advanced features. Wi-Fi and Bluetooth were intentionally left for the end, so the fundamentals came first. All levels are complete, and the final stage ends with **TiltPilot**: a motion controller built from an ESP32 and an MPU6050, plus a 3D flight game that you steer by tilting the board.
 
 ## Hardware
 
 - **Board:** ESP32 DevKit V1 (ESP-WROOM-32, 30 pins)
 - **Framework:** ESP-IDF, developed in VS Code with the Espressif ESP-IDF extension
-- **Language:** C
+- **Language:** C (firmware), JavaScript (game)
 - **Parts used so far:** LEDs, 1 kΩ, 4.7 kΩ and 10 kΩ resistors, breadboard, jumper wires, MG90S servo, 1000 µF capacitor, buzzer, potentiometer, LDR, BMP280/BME280, MPU6050 (GY-521), DS18B20, HC-SR501 PIR sensor, multimeter, and the on-board BOOT button
 
 ## Roadmap
@@ -21,7 +21,7 @@ The goal is to get comfortable with the board itself and every peripheral it has
 | 4 | Communication (UART, I2C, 1-Wire) | Done |
 | 5 | ESP32-specific features (dual core, flash storage, deep sleep, pulse counter) | Done |
 | 6 | Combined projects | Done |
-| Final | Wi-Fi, Bluetooth and the TiltPilot project | In progress |
+| Final | Wi-Fi, Bluetooth and the TiltPilot project | Done |
 
 ## Level 1: GPIO and tasks
 
@@ -203,9 +203,9 @@ The final stage has three parts: Wi-Fi (A), Bluetooth Low Energy (B), and TiltPi
 | A4 | [`MQTT_Sensor`](Final_Wireless/MQTT_Sensor) | Publishes temperature and pressure to a Mosquitto broker and switches an LED on MQTT commands | `espressif/mqtt`, publish/subscribe, topics, component manager | Done |
 | B1 | [`BLE_Server`](Final_Wireless/BLE_Server) | Exposes the temperature over BLE so a phone can read it or subscribe to updates | NimBLE, advertising, GATT, Environmental Sensing service, notifications | Done |
 | B2 | [`BLE_Keyboard`](Final_Wireless/BLE_Keyboard) | Acts as a Bluetooth keyboard that sends the space key when the BOOT button is pressed | BLE HID, `esp_hid`, report map, pairing and bonding | Done |
-| C1 | Tilt measurement | Measures roll and pitch with an MPU6050 | Sensor fusion, complementary filter | Next |
-| C2 | TiltPilot controller | Maps tilt to gamepad axes, with the BOOT button as fire | BLE HID, motion input | Planned |
-| C3 | TiltPilot game | A custom game controlled by tilt data from the ESP32 | Host communication, game logic | Planned |
+| C1 | [`Tilt_Angle`](Final_Wireless/Tilt_Angle) | Measures roll and pitch with an MPU6050 at 100 Hz | Sensor fusion, complementary filter, axis sign correction | Done |
+| C2 | [`TiltPilot_Controller`](Final_Wireless/TiltPilot_Controller) | Turns tilt into normalized flight controls and streams them to the computer, with the BOOT button as fire | Dead zone, normalization, UART protocol, recentering command | Done |
+| C3 | [`TiltPilot_Game`](Final_Wireless/TiltPilot_Game) | A 3D flight game in the browser that you steer by tilting the ESP32 | Web Serial, Three.js, WebAudio, game loop | Done |
 
 ### Wiring used in the Final stage
 
@@ -215,6 +215,7 @@ The final stage has three parts: Wi-Fi (A), Bluetooth Low Energy (B), and TiltPi
 | Web server, MQTT sensor | BME280 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22; LED on GPIO26 through 1 kΩ |
 | BLE server | BME280 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22 |
 | BLE keyboard | No external wiring; on-board BOOT button (GPIO0) |
+| Tilt angle, TiltPilot controller | MPU6050 VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22; on-board BOOT button (GPIO0) is the fire button; USB cable to the computer |
 
 ### Web server endpoints
 
@@ -229,6 +230,10 @@ Open the IP address printed in the serial monitor from a device on the same netw
 
 The web server uses plain HTTP without authentication and is intended for a trusted local network only.
 
+<img src="Images_ESP32_Learning/Image-1.png" alt="Web server page" width="420">
+
+*The web page served by the ESP32.*
+
 ### MQTT topics
 
 | Topic | Direction | Payload |
@@ -238,13 +243,96 @@ The web server uses plain HTTP without authentication and is intended for a trus
 
 The broker was tested on a local network with anonymous access. Do not expose such a broker to the internet.
 
+### Bluetooth screenshots
+
+<img src="Images_ESP32_Learning/Image-2.jpeg" alt="Bluetooth test screenshot 1" width="520">
+
+<img src="Images_ESP32_Learning/Image-3.jpeg" alt="Bluetooth test screenshot 2" width="260">
+
+*Screenshots from the Bluetooth stage (BLE server and BLE keyboard tests).*
+
+## TiltPilot
+
+TiltPilot turns the ESP32 into a motion controller. Tilting the board steers a fighter jet in a 3D game that runs in the browser.
+
+```
+MPU6050 → ESP32 (filter, dead zone, 50 Hz) → USB serial → Web Serial → game in Chrome
+```
+
+### C1: Tilt_Angle
+
+The MPU6050 gives acceleration and angular rate. The accelerometer is accurate over time but noisy, while the gyroscope is smooth but drifts. A **complementary filter** blends the two (98% gyroscope, 2% accelerometer) at 100 Hz to get stable roll and pitch angles.
+
+The sensor was mounted upside down on the breadboard, so the axes are corrected in software with sign constants (`ISARET_AX`, `ISARET_AY`, `ISARET_AZ`, `ISARET_GX`, `ISARET_GY`, `ISARET_GZ`). If you mount the sensor in a different orientation, these signs have to be recalculated.
+
+### C2: TiltPilot_Controller
+
+The controller reads the same filtered angles and turns them into game inputs:
+
+- Right after power-up it calibrates the gyroscope (about 3 seconds, keep the board still) and takes the current pose as the neutral position.
+- A **dead zone of 3°** ignores small movements; a tilt of **30° or more** gives full deflection. The result is normalized to **-1.0 … +1.0** for roll and pitch.
+- The on-board **BOOT button** is the fire button.
+- It sends data at **50 Hz** over UART0 at **115200 baud**.
+
+Serial protocol:
+
+| Line / byte | Direction | Meaning |
+|---|---|---|
+| `T,roll,pitch,fire` | ESP32 → computer | Roll and pitch from -1.0 to +1.0, fire is 0 or 1, sent 50 times per second |
+| `M,...` | ESP32 → computer | Information message for humans, ignored by the game |
+| `z` | computer → ESP32 | Sets the current pose as the new neutral position |
+
+### C3: TiltPilot_Game
+
+A single-file 3D flight game: [`TiltPilot_Game/index.html`](Final_Wireless/TiltPilot_Game/index.html).
+
+Features:
+
+- Connects directly to the ESP32 through the browser's **Web Serial** API, no drivers or extra software
+- Menu with a choice between an **F-16** and an **F-35**
+- Guns, enemy jets that shoot back, health, collisions, game over and restart, with tuned difficulty
+- Sunset sky, sound effects generated with WebAudio, camera shake and a hit marker
+- Pressing `z` in the game sends the recenter command to the ESP32
+
+The game uses [Three.js](https://threejs.org/) 0.160.0 (MIT license), loaded from the jsDelivr CDN through an import map, so the first load needs an internet connection.
+
+How to play:
+
+1. Flash `TiltPilot_Controller` to the ESP32 and leave it connected over USB.
+2. Close any serial monitor (for example the one in VS Code), because only one program can use the port.
+3. Open `index.html` in **Google Chrome** (or Edge). Browsers without Web Serial support, such as Opera GX, cannot connect.
+4. Click the connect button in the game and select the ESP32's serial port.
+5. Opening the port resets the ESP32, so it recalibrates. **Keep the board still for about 3 seconds**, then start playing.
+6. Tilt to steer, press **BOOT** to fire, and press `z` to recenter if the neutral position drifts.
+
+<table>
+  <tr>
+    <td><img src="Images_ESP32_Learning/Image-4.png" alt="TiltPilot game screenshot 1" width="100%"></td>
+    <td><img src="Images_ESP32_Learning/Image-5.png" alt="TiltPilot game screenshot 2" width="100%"></td>
+  </tr>
+  <tr>
+    <td><img src="Images_ESP32_Learning/Image-6.png" alt="TiltPilot game screenshot 3" width="100%"></td>
+    <td><img src="Images_ESP32_Learning/Image-7.png" alt="TiltPilot game screenshot 4" width="100%"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="Images_ESP32_Learning/Image-8.png" alt="TiltPilot game screenshot 5" width="100%"></td>
+  </tr>
+</table>
+
+*Screenshots from the TiltPilot game.*
+
 ## How to build and flash a project
 
 1. Install VS Code and the **Espressif IDF** extension, then let it set up ESP-IDF.
 2. Open **one project folder** (for example `Level-1_GPIO/Two_Leds_Two_Tasks`) in VS Code, not the parent folder. The extension looks for `CMakeLists.txt` in the folder you open.
 3. Set the target to `esp32` and select the board's serial port.
 4. For the Wi-Fi and MQTT projects, copy the example credentials file in `main/` to `main/wifi_bilgi.h` and enter your own values (2.4 GHz network name and password, plus the broker address for MQTT). `wifi_bilgi.h` is git-ignored, so credentials are never committed.
-5. Use the build, flash and monitor buttons in the bottom bar. The flame button does all three at once.
+5. For the Bluetooth projects, the project needs a `sdkconfig.defaults` file that enables Bluetooth and NimBLE. If you change it, delete `sdkconfig` and run a full clean before building again.
+6. Use the build, flash and monitor buttons in the bottom bar. The flame button does all three at once.
+
+## Power notes
+
+Turning on Wi-Fi or Bluetooth makes the ESP32 draw short bursts of current. A poor micro-USB cable can cause brownout resets. If you see them, change the cable or the USB port first and add a 1000 µF capacitor between VIN and GND (mind the polarity). Do not disable the brownout detector.
 
 ## Repository layout
 
@@ -252,6 +340,7 @@ The broker was tested on a local network with anonymous access. Do not expose su
 ESP32-Learning/
 ├── README.md
 ├── .gitignore
+├── Images_ESP32_Learning/
 ├── Level-1_GPIO/
 │   ├── Led_ControllWith_Button/
 │   ├── Led_Control_with_Interrupt/
@@ -287,7 +376,10 @@ ESP32-Learning/
     ├── Web_Server/
     ├── MQTT_Sensor/
     ├── BLE_Server/
-    └── BLE_Keyboard/
+    ├── BLE_Keyboard/
+    ├── Tilt_Angle/
+    ├── TiltPilot_Controller/
+    └── TiltPilot_Game/
 ```
 
 Build output, local editor settings and generated configuration files are excluded through `.gitignore`.
